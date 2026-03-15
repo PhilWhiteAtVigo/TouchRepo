@@ -1,0 +1,33 @@
+!SESSION 2026-03-15 15:47:30.896 -----------------------------------------------
+eclipse.buildId=Version 1.18.1
+java.version=21.0.3
+java.vendor=Eclipse Adoptium
+BootLoader constants: OS=win32, ARCH=x86_64, WS=win32, NL=en_US
+Command-line arguments:  -os win32 -ws win32 -arch x86_64
+
+!ENTRY com.st.stm32cube.ide.mcu.informationcenter 4 4 2026-03-15 15:49:06.199
+!MESSAGE CubeMX plugin appears to be active, Log4j initialization might be too late.
+
+!ENTRY com.st.stm32cube.ide.mcu.informationcenter 1 1 2026-03-15 15:49:06.202
+!MESSAGE Log4j2 initialized with config file C:\Users\TSM_PROD_ONE\STM32CubeIDE\workspace_1.18.1\TouchRepo\.metadata\.log4j2.xml
+
+!ENTRY com.st.stm32cube.ide.mcu.ide 1 1 2026-03-15 15:49:11.502
+!MESSAGE Started RMI Server, listening on port 41337
+
+!ENTRY org.eclipse.cdt.core 1 0 2026-03-15 15:52:22.526
+!MESSAGE Indexed 'Touch_HAL' (19 sources, 81 headers) in 6.53 sec: 4,639 declarations; 20,794 references; 0 unresolved inclusions; 1 syntax errors; 2 unresolved names (0.0079%)
+!SESSION 2026-03-15 17:12:54.140 -----------------------------------------------
+eclipse.buildId=Version 1.18.1
+java.version=21.0.3
+java.vendor=Eclipse Adoptium
+BootLoader constants: OS=win32, ARCH=x86_64, WS=win32, NL=en_US
+Command-line arguments:  -os win32 -ws win32 -arch x86_64
+
+!ENTRY com.st.stm32cube.ide.mcu.informationcenter 4 4 2026-03-15 17:13:35.056
+!MESSAGE CubeMX plugin appears to be active, Log4j initialization might be too late.
+
+!ENTRY com.st.stm32cube.ide.mcu.informationcenter 1 1 2026-03-15 17:13:35.058
+!MESSAGE Log4j2 initialized with config file C:\Users\TSM_PROD_ONE\STM32CubeIDE\workspace_1.18.1\TouchRepo\.metadata\.log4j2.xml
+
+!ENTRY com.st.stm32cube.ide.mcu.ide 1 1 2026-03-15 17:13:46.397
+!MESSAGE Started RMI Server, listening on port 41337

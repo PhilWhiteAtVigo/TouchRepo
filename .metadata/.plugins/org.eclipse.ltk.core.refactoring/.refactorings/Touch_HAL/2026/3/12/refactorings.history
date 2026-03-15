@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<session version="1.0">&#x0A;<refactoring comment="Rename resource &apos;Touch_HAL/Core/Src/TouchInit&apos; to &apos;TouchInit.c&apos;" description="Rename resource &apos;TouchInit&apos;" flags="7" id="org.eclipse.ltk.core.refactoring.rename.resource" input="Core/Src/TouchInit" name="TouchInit.c" stamp="1773591319034" updateReferences="true"/>&#x0A;<refactoring comment="Rename resource &apos;Touch_HAL/Core/Src/TouchInit.c&apos; to &apos;Touch.c&apos;" description="Rename resource &apos;TouchInit.c&apos;" flags="7" id="org.eclipse.ltk.core.refactoring.rename.resource" input="Core/Src/TouchInit.c" name="Touch.c" stamp="1773591348522" updateReferences="true"/>
+</session>
