@@ -1,8 +1,10 @@
-/*
- * I2C_IO.h
- *
- *  Created on: Mar 16, 2026
- *      Author: TSM_PROD_ONE
+/*****************************************************************************
+ * Project:		Touch_BARE
+ * File:		I2C_IO.h
+ * Synopsis:	Header file for I2C_IO module
+ * 				Contains HAL-like data structures as well as funtion prototypes.
+ * Author:		Phil White
+ * Date:		17Mar2026
  */
 
 #ifndef I2C_IO_H_

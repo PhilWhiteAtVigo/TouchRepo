@@ -664,3 +664,5 @@
 2026-03-17 12:30:14,224 [INFO] ThirdParty:978 - Integrity check success = true
 2026-03-17 12:30:14,224 [INFO] IntegrityCheckThread:100 - exiting critical section [integrity check]
 2026-03-17 12:30:14,224 [INFO] IntegrityCheckThread:103 - End integrity checks thread
+2026-03-17 14:53:12,792 [ERROR] LogOutputStream:75 - [STDERR_REDIRECT] 
+2026-03-17 14:53:12,794 [ERROR] LogOutputStream:75 - [STDERR_REDIRECT] 
