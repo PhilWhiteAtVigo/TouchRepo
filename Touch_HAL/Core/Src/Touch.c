@@ -434,6 +434,7 @@ void STMPE811TSStart (uint8_t u8DeviceAddress)
 		 // Increment touch count and fetch X/Y Values for the touch point
 		 ulTouchCount++;
 		 STMPE811TSGetXY(&u16TouchPointX, &u16TouchPointY);
+		 __NOP();		// Set dynamic breakpoint "X=%d  Y=%d\n", u16TouchPointX, u16TouchPointY
 	 }
  }
 

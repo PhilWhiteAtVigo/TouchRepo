@@ -1,17 +1,17 @@
-19:12:23 **** Incremental Build of configuration Debug for project Touch_HAL ****
+14:13:07 **** Incremental Build of configuration Debug for project Touch_HAL ****
 make -j8 all 
-arm-none-eabi-gcc "../Core/Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DUSE_HAL_DRIVER -DSTM32F429xx -c -I../Core/Inc -I../Drivers/STM32F4xx_HAL_Driver/Inc -I../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy -I../Drivers/CMSIS/Device/ST/STM32F4xx/Include -I../Drivers/CMSIS/Include -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Core/Src/main.d" -MT"Core/Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Core/Src/main.o"
+arm-none-eabi-gcc "../Core/Src/Touch.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DUSE_HAL_DRIVER -DSTM32F429xx -c -I../Core/Inc -I../Drivers/STM32F4xx_HAL_Driver/Inc -I../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy -I../Drivers/CMSIS/Device/ST/STM32F4xx/Include -I../Drivers/CMSIS/Include -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Core/Src/Touch.d" -MT"Core/Src/Touch.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Core/Src/Touch.o"
 arm-none-eabi-gcc -o "Touch_HAL.elf" @"objects.list"   -mcpu=cortex-m4 -T"C:\Users\TSM_PROD_ONE\STM32CubeIDE\workspace_1.18.1\TouchRepo\Touch_HAL\STM32F429ZITX_FLASH.ld" --specs=nosys.specs -Wl,-Map="Touch_HAL.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
 Finished building target: Touch_HAL.elf
  
 arm-none-eabi-size  Touch_HAL.elf 
 arm-none-eabi-objdump -h -S Touch_HAL.elf  > "Touch_HAL.list"
    text	   data	    bss	    dec	    hex	filename
-  12684	     12	   1748	  14444	   386c	Touch_HAL.elf
+  12704	     12	   1748	  14464	   3880	Touch_HAL.elf
 Finished building: default.size.stdout
  
 Finished building: Touch_HAL.list
  
 
-19:12:25 Build Finished. 0 errors, 0 warnings. (took 2s.61ms)
+14:13:12 Build Finished. 0 errors, 0 warnings. (took 4s.510ms)
 
