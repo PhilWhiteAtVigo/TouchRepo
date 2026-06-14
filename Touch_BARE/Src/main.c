@@ -29,6 +29,10 @@
  *				   Altered code to use interrupts, committed 25-Jan-2025.
  *				   Added functionality for ADC in ADC.c.   Changed ADC.c to use DMA (challenge).
  ****************************************************************/
+#include <stdio.h>
+#include <math.h>
+#include <string.h>
+
 #include "stm32f429xx.h"
 #include "GlobalDefs.h"
 #include "SysTick.h"
@@ -40,14 +44,13 @@
 #include "CommandHandler.h"
 #include "DigitalInputs.h"
 #include "I3GGyro.h"
-//#include "stm32f429xx.h"
+#include "Touch.h"
+#include "LM75a.h"
+#include "SPI_IO.h"
+#include "I2C_IO.h"
 #include "ADC.h"
 #include "LED.h"
 #include "FPU.h"
-#include <stdio.h>
-#include <stdint.h>
-#include <math.h>
-#include <string.h>
 
 // Define parameters used
 #define MAX_PWM 		1000			// 100%
@@ -83,8 +86,20 @@ void InitialiseGPIO(void);
 void InitialiseExternalClock(void);
 void InitialiseClockOutput(void);
 
-// Instantiate an SPI instance for SPI5
-SPI_HandleTypeDef hSPI5;
+// Create a Waveform structure
+WaveformDescriptor_t Waveform;
+
+// *****  Instantiate an SPI instance and handle for SPI5 *****
+//   The data is stored here
+SPI_HandleTypeDef sSPI5;
+// To instantiate other SPI peripherals, add declarations here -
+//		SPI_HandleTypeDef  sSPIx;		// x 1, 3 or 4; 2 and 6 not available
+
+// *****  Instantiate two I2C instances for I2C3 *****
+// The first for the Touch Screen device
+I2C_HandleTypeDef sI2CTouch;
+// The second for the LM75a (temperature) device
+I2C_HandleTypeDef sI2CLM75a;
 
 /*************************************************************************
  * Function:	main()
@@ -100,37 +115,28 @@ SPI_HandleTypeDef hSPI5;
  * arguments:	none
  * retval:		none
  **************************************************************************/
-int main(void)
-{
+int main(void) {
 	// Instantiate a local waveform data structure
-	WaveformDescriptor_t Waveform;
 
 	// Initialise the system clocks and GPIOs	InitialiseMicro();
-    InitialiseMicro();
-
-	//Set up initial values in the Waveform structure
-	WFGInitialise(&Waveform);
-
-	//Initialise the starting waveform
-	WFGSetInitialWaveform(Waveform);
+	InitialiseMicro();
 
 	// Initialise  loop timing
-	GPIOA->ODR &= ~GPIO_ODR_OD8;
-	GPIOF->ODR &= ~GPIO_ODR_OD9;
+//	GPIOA->ODR &= ~GPIO_ODR_OD8;
+//	GPIOF->ODR &= ~GPIO_ODR_OD9;
 
 	// Loop forever
-	while (1)
-	{
-	//		// Start timing of main loop on pin PA8; half wave period
-	//		GPIOA->ODR |= GPIO_ODR_OD8;		// set test pin PA8 high
-	//		for (int x=0; x<5; x++) __NOP();		// widen pulse
-	//		GPIOA->ODR &= ~GPIO_ODR_OD8;		// set test pin PA8 low
+	while (1) {
+		//		// Start timing of main loop on pin PA8; half wave period
+		//		GPIOA->ODR |= GPIO_ODR_OD8;		// set test pin PA8 high
+		//		for (int x=0; x<5; x++) __NOP();		// widen pulse
+		//		GPIOA->ODR &= ~GPIO_ODR_OD8;		// set test pin PA8 low
 
-//		// Start timing of main loop on pin PF8; half wave period
-//		GPIOF->ODR |= GPIO_ODR_OD8;		// set test pin PA8 high
-//		for (int x=0; x<20; x++) __NOP();		// widen pulse
-//		GPIOF->ODR &= ~GPIO_ODR_OD8;		// set test pin PA8 low
-//
+		// Start timing of main loop on pin PF8; half wave period
+		GPIOF->ODR |= GPIO_ODR_OD8;		// set test pin PF8 high
+		for (int x=0; x<20; x++) __NOP();		// widen pulse
+		GPIOF->ODR &= ~GPIO_ODR_OD8;		// set test pin PA8 low
+
 
 		// Update outputs
 		WFGUpdateOutputs();
@@ -143,21 +149,27 @@ int main(void)
 		CommandHandlerRun();
 
 		// Run the Digital Inputs handler
-		DIProcess();
+//		DIProcess();
 
 		// Run the ADC conversion
-		ADCRun();
+//		ADCRun();
 
 		// Run the Gyro read/integrate routine
-		GyroRun();
+//		GyroRun(&sSPI5);
+
+		// Run the TouchScreen routine
+//		TouchProcess(&sI2CTouch);
+
+		// Measure temperature using external LM75a chip via I2c
+	//	LM75aRun(&sI2CLM75a);
 
 		// Flash LEDs
 //		LEDFlash();		// disabled for testing DigitalInputs, which use on-board LEDs
 
-	//		// End timing of main loop on pin PA8; half wave period
-	//		GPIOA->ODR &= ~GPIO_ODR_OD8_Msk;		// set test pin PA8 low
-	//		for (int x=0; x<5; x++) __NOP();		// widen pulse
-	//		GPIOA->ODR |=  GPIO_ODR_OD8_Msk;		// set test pin PA8 high
+		//		// End timing of main loop on pin PA8; half wave period
+		//		GPIOA->ODR &= ~GPIO_ODR_OD8_Msk;		// set test pin PA8 low
+		//		for (int x=0; x<5; x++) __NOP();		// widen pulse
+		//		GPIOA->ODR |=  GPIO_ODR_OD8_Msk;		// set test pin PA8 high
 
 		// End timing of main loop on pin PF8; half wave period
 //		GPIOF->ODR |= GPIO_ODR_OD8_Msk;			// set test pin PF8 high
@@ -174,16 +186,15 @@ int main(void)
  * arguments:	none
  * retval: 		none
  ***************************************************************************/
-void InitialiseMicro(void)
-{
+void InitialiseMicro(void) {
+	//Initialise External Clock
+	InitialiseExternalClock();
+
 	//Initialise the Ports
 	InitialiseGPIO();
 
 	// initialise the MCO2 clock output on PC9
-	InitialiseClockOutput();
-
-	//Initialise External Clock
-	InitialiseExternalClock();
+//	InitialiseClockOutput();
 
 	//Initialise the system interrupt
 	SysTickInit();
@@ -210,13 +221,64 @@ void InitialiseMicro(void)
 	//USARTInit(BAUD_RATE_DEFAULT_2M);		// Set baud rate to 2000000 bits/sec
 	USARTInit(BAUD_RATE_DEFAULT_115K2);		// Set baud rate to 2000000 bits/sec
 
-	// Initialise the ADC module - moved to here from ADCRun() in ADC.c
-	ADCInit();
+	//Set up initial values in the Waveform structure
+	WFGInitialise(&Waveform);
 
-	// Initialise the MEMS Gyro chip
-	// Passing the SPI bas addrtess permits the instatiation and use of
-	//	other SPI peripherals
-	GyroInit(SPI5_BASE);
+	//Initialise the starting waveform
+	WFGSetInitialWaveform(Waveform);
+
+	// Initialise the ADC module - moved to here from ADCRun() in ADC.c
+//	ADCInit();
+//
+//	// Initialise the MEMS Gyro chip
+//	// The data structure sSPI5 was instantiated in the static data of this source module
+//	sSPI5.Instance = (SPI_TypeDef *) SPI5;
+//	GyroInit((SPI_HandleTypeDef*) &sSPI5);
+//	// ***** To initialise other SPIs -
+//	//	add code:
+//	//		sSPIx.Instance = (SPI_typeDef &*) SPIx;		// x 1, 3,4 or 5
+//	//		GyroInit((SPI_HandleTypeDef *) &sSPIx;
+//
+//	//***  Set up two I2C device handles  *************
+//	// Set up initialisation of the Touch Screen I2C peripheral (I2C3)
+//	// The data structure sI2C was instantiated in the static data of this source module
+//	sI2CTouch.Instance = (I2C_TypeDef *) I2C3;
+//	sI2CTouch.Init.BusMode			=  I2C_CCR_MODE_Sm;		   	   // Specifies if I2C or SMB bus
+//	sI2CTouch.Init.ClockSpeed		 =	ONE_HUNDRED_THOUSAND;		   // Specifies the clock frequency, Hz.
+//	sI2CTouch.Init.DutyCycle	 	=	I2C_CCR_DUTYCYCLE_2;   		   // Specifies the I2C standard mode duty cycle, 2 or16/9.
+//	sI2CTouch.Init.OwnAddress1	 	=	I2C_OAR1_NOTSLAVE; 			   // Specifies the first device own address.
+//	sI2CTouch.Init.AddressingMode 	=	I2C_ADDRESSINGMODE_7BIT;   	   // Specifies if 7-bit or 10-bit addressing mode is selected.
+//	sI2CTouch.Init.DualAddressMode 	=	I2C_OAR2_DUALADDRESS_DISABLE;  // Specifies if dual addressing mode is selected.
+//	sI2CTouch.Init.OwnAddress2    	=	I2C_OAR2_NOTSLAVE; 			   // Specifies the second device own address if dual addressing mode is selected
+//	sI2CTouch.Init.GeneralCallMode 	=	I2C_CR1_GENERALCALL_DISABLE;   // Specifies if general call mode is selected (slave).
+//	sI2CTouch.Init.NoStretchMode	=	I2C_CR1_NOSTRETCH_DISABLE;	   // Specifies if nostretch mode is selected (slave).
+//	sI2CTouch.u32ErrorCode 		 	= 0;							   // ops above set ErrorCode to 32; reset	  sI2CTouch.u8DevAddr			 =  STMPE811_DEVICE_ADDRESS;      // I2C Target slave device address
+//	sI2CTouch.u8CmdReg			 	= 0;							   // I2C Target memory address
+//	sI2CTouch.u16MemAddrSize		= 0;
+//	sI2CTouch.u32EventCount		  	= 0;	   // I2C Event counter
+//
+//	// Point BuffPtrs to actual Tramsmit receive buffer memory
+//	sI2CTouch.pRxBuffPtr = sI2CTouch.u8RxBuff;
+//	sI2CTouch.pTxBuffPtr = sI2CTouch.u8TxBuff;
+//
+//	// Majority of initialisation is sharedd by both handles.
+//	memcpy(&sI2CLM75a, &sI2CTouch, sizeof(sI2CTouch));
+//
+//	// Initialise the Touch Screen I2C peripheral
+//	I2CInit((I2C_HandleTypeDef *) &sI2CTouch);
+//
+//	// Initialise the Touch Screen device
+//	// Specify Touch Screen I2C slave device address (7-bit).
+//	sI2CTouch.u8DevAddr = 0x41;					// Touch Screen device slave address
+//	TouchInit((I2C_HandleTypeDef *) &sI2CTouch);
+//
+//	// Initialise the LM75a I2C peripheral
+//	I2CInit((I2C_HandleTypeDef *) &sI2CLM75a);
+//
+//	// Initialise the LM75a I2C temperature sensor device
+//	// Specify LM75a I2C slave device address (7-bit here).
+//	sI2CLM75a.u8DevAddr = 0x48;					// LM75a device slave address
+//	LM75aInit((I2C_HandleTypeDef *) &sI2CLM75a);
 }
 
 /**************************************************************************
@@ -230,19 +292,25 @@ void InitialiseMicro(void)
  * retval: 		none
  ***************************************************************************/
 
-void InitialiseGPIO(void)
-{
+void InitialiseGPIO(void) {
 	// Disable the clock for these buses as we may be restating
-	RCC->AHB1ENR &= ~(RCC_AHB1ENR_GPIOGEN | 		// Disable3 GPIO
+	RCC->AHB1ENR &= ~(RCC_AHB1ENR_GPIOGEN | 		// Disable GPIO
 					  RCC_AHB1ENR_GPIOAEN |
 					  RCC_AHB1ENR_GPIOCEN |
 					  RCC_AHB1ENR_GPIOFEN);
 	RCC->APB2ENR &= ~RCC_APB2ENR_USART1EN;			// Disable USART1
 	RCC->AHB1ENR &= ~RCC_AHB1ENR_DMA2EN;			// Disable DMA2
 
-	// Enable the clock for the buses GPIOA, GPIOC,GPIOG and GPIOF
+	// Enable the clock for the buses GPIOA, GPIOC, GPIOG and GPIOF
+	// These are all the gPIO Ports we use, including SPI and I2C
+	//   configured elsewhere.
 	RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN | RCC_AHB1ENR_GPIOCEN |
 					RCC_AHB1ENR_GPIOFEN | RCC_AHB1ENR_GPIOGEN;
+//  ... and reset to clean
+	RCC->AHB1RSTR |=  (RCC_AHB1RSTR_GPIOARST | RCC_AHB1RSTR_GPIOCRST |
+					   RCC_AHB1RSTR_GPIOFRST | RCC_AHB1RSTR_GPIOGRST);
+	RCC->AHB1RSTR &= ~(RCC_AHB1RSTR_GPIOARST | RCC_AHB1RSTR_GPIOCRST |
+					   RCC_AHB1RSTR_GPIOFRST | RCC_AHB1RSTR_GPIOGRST);
 
 	// Enable clock access to USART1
 	RCC->APB2ENR |= RCC_APB2ENR_USART1EN;
@@ -251,8 +319,8 @@ void InitialiseGPIO(void)
 	RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
 
 	// Set pin PG13 (green LED) as an output, set mode to '01'
-	GPIOG->MODER |= (GPIO_MODER_MODER13_0);
 	GPIOG->MODER &= ~(GPIO_MODER_MODER13_1);
+	GPIOG->MODER |= (GPIO_MODER_MODER13_0);
 
 	// Set pin PG14 (red LED) as an output, set mode to '01'
 	GPIOG->MODER |= (GPIO_MODER_MODER14_0);
@@ -269,38 +337,41 @@ void InitialiseGPIO(void)
 	GPIOA->MODER &= ~GPIO_MODER_MODER5_0;
 	GPIOA->MODER |= GPIO_MODER_MODER5_1;
 	//Configure the Alternate function to map to TIM1/2 ('01')
-	GPIOA->AFR[0] |= GPIO_AFRL_AFRL5_0;
+	GPIOA->AFR[0] |=  GPIO_AFRL_AFRL5_0;
+	GPIOA->AFR[0] &= ~GPIO_AFRL_AFRL5_1;
 
 	//Configure Pin PA4 as Analogue Out for DAC.  Set Mode to '11'
 	GPIOA->MODER |= GPIO_MODER_MODE4_0;
 	GPIOA->MODER |= GPIO_MODER_MODE4_1;
 
 	// Configure USART1 PA9 (tx), PA10 (rx) for AF=7 (USART)
-	GPIOA->AFR[1] |= GPIO_AFRH_AFRH1_0 |
-	GPIO_AFRH_AFRH1_1 |
-	GPIO_AFRH_AFRH1_2;
-	GPIOA->AFR[1] |= GPIO_AFRH_AFRH2_0 |
-	GPIO_AFRH_AFRH2_1 |
-	GPIO_AFRH_AFRH2_2;
-	GPIOA->MODER |= (GPIO_MODER_MODE9_1 | GPIO_MODER_MODE10_1);
+	GPIOA->AFR[1] |=  GPIO_AFRH_AFRH1_0 |
+	                  GPIO_AFRH_AFRH1_1 |
+	                  GPIO_AFRH_AFRH1_2;
+	GPIOA->AFR[1] &= ~GPIO_AFRH_AFRH1_3;	// PA9 is AF=7 (USARTX)
 
-	// Configure pin PA8 as a 'test' pin
-	GPIOA->MODER |= (GPIO_MODER_MODER8_0);
-	GPIOA->MODER &= ~(GPIO_MODER_MODER8_1);
+	GPIOA->AFR[1] |=  GPIO_AFRH_AFRH2_0 |
+	                  GPIO_AFRH_AFRH2_1 |
+	                  GPIO_AFRH_AFRH2_2;
+	GPIOA->AFR[1] &= ~GPIO_AFRH_AFRH2_3;	// PA10 is AF=7 (USARTX)
+	// Set PA9 and PA10 MODER to AF '10'
+	GPIOA->MODER |=  (GPIO_MODER_MODE9_1 | GPIO_MODER_MODE10_1);
+	GPIOA->MODER &= ~(GPIO_MODER_MODE9_0 | GPIO_MODER_MODE10_0);
+	// default: push-pull, no pullup/dn, normal speed
 
 	// Configure pin PA12 as a 'test' pin
+	// Output mode '01'
 	GPIOA->MODER |= (GPIO_MODER_MODER12_0);
 	GPIOA->MODER &= ~(GPIO_MODER_MODER12_1);
+	// Type Push-pull '0'
+	GPIOA->OTYPER &= ~GPIO_OTYPER_OT12;
+	// speed very high '11'
+	GPIOA->OSPEEDR |= (GPIO_OSPEEDR_OSPEED12_1 | GPIO_OSPEEDR_OSPEED12_0);
+	// No pullup/down '00'
+	GPIOA->PUPDR &= ~(GPIO_PUPDR_PUPD12_1 | GPIO_PUPDR_PUPD12_0);
+	// output low
+	GPIOA->ODR &= ~GPIO_ODR_OD12;
 
-	// Enable Port/Pin PC9 (as ClockOut)
-	RCC->AHB1ENR |= RCC_AHB1ENR_GPIOCEN;
-	// Set up pin PC9
-	GPIOC->MODER |= GPIO_MODER_MODE9_1;     // Pin PC9 AF mode = '10'
-	GPIOC->MODER &= ~(GPIO_MODER_MODE9_0);
-	GPIOC->OTYPER = 0x00000000;               // push-pull
-	GPIOC->OSPEEDR |= (GPIO_OSPEEDER_OSPEEDR9_0 | GPIO_OSPEEDER_OSPEEDR9_1); // '11' = full speed
-	GPIOC->AFR[0] = 0x00000000;               // set AF to AF0 = system
-	GPIOC->AFR[0] = 0X00000000;
 
 	// Enable interrupt for pin A0 (blue user button) on EXTI0.
 	// Set Interrupt Mask for line 0 (all pin 0's)
@@ -327,8 +398,7 @@ void InitialiseGPIO(void)
  * retval:		none
  *
  ****************************************************************/
-void InitialiseExternalClock(void)
-{
+void InitialiseExternalClock(void) {
 	/* Set up parameters for  PLL*/
 	uint32_t ulPLL_M, ulPLL_Q, ulPLL_P, ulPLL_N, ulPLL_SRC;
 	uint8_t u8WaitStates;
@@ -347,16 +417,16 @@ void InitialiseExternalClock(void)
 			{
 		ulPLL_M = 4;
 		ulPLL_N = 72;
-		ulPLL_P = 0;		// = /1
-		ulPLL_Q = 8;
-		ulPLL_SRC = 1;
+		ulPLL_P = 0;		// = /2
+		ulPLL_Q = 3;
+		ulPLL_SRC = 1;		// use HSE, 8MHz
 		u8WaitStates = FLASH_ACR_LATENCY_2WS;
 	} else								// 180MHz
 	{
 		ulPLL_M = 4;
 		ulPLL_N = 180;
-		ulPLL_P = 0;		// = /1
-		ulPLL_Q = 3;
+		ulPLL_P = 0;		// = /2
+		ulPLL_Q = 8;
 		ulPLL_SRC = 1;
 		u8WaitStates = FLASH_ACR_LATENCY_5WS;
 	}
@@ -376,22 +446,19 @@ void InitialiseExternalClock(void)
 			| u8WaitStates;
 
 	//Configure the pre-scalers for HCLK, PCLK1 and PCLK2
-	RCC->CFGR |= RCC_CFGR_HPRE_DIV1;	// no AHB prescaling; SYSCLOCK is 180 or 72 MHz
-	if (ulSysClockFreq == 180000000)
-	{
-		RCC->CFGR |= RCC_CFGR_PPRE1_DIV4;	// '101'=/4; PCLK1/APB1Clock is 45MHz
-		RCC->CFGR |= RCC_CFGR_PPRE2_DIV2;	// '100'=/2; PCLK2/APB2PeriphClock is 90MHz
+	RCC->CFGR |= RCC_CFGR_HPRE_DIV1;// no AHB prescaling; SYSCLOCK is 180 or 72 MHz
+	if (ulSysClockFreq == 180000000) {
+		RCC->CFGR |= RCC_CFGR_PPRE1_DIV4;// '101'=/4; PCLK1/APB1Clock is 45MHz
+		RCC->CFGR |= RCC_CFGR_PPRE2_DIV2;// '100'=/2; PCLK2/APB2PeriphClock is 90MHz
 		ulAHBClock = u32SysClock;					// 180MHz
 		ulAPB1Clock = ulAHBClock / 4;				//  45MHz
 		ulAPB2PeriphClock = ulAHBClock / 2;			//  90MHz
 		ulAPB2TimerClock = ulAPB2PeriphClock * 2;	// 180MHZ
-	}
-	else
-	{	// ulSysClockFreq == 72000000
-		RCC->CFGR |= RCC_CFGR_PPRE1_DIV2;		// '100'=/2; PCLK1/APB1Clock is 36MHz
-		RCC->CFGR |= RCC_CFGR_PPRE2_DIV1;		// '0xx'=/1; PCLK2APBPeriphClock is 72MHz
+	} else {	// ulSysClockFreq == 72000000
+		RCC->CFGR |= RCC_CFGR_PPRE1_DIV2;// '100'=/2; PCLK1/APB1Clock is 36MHz
+		RCC->CFGR |= RCC_CFGR_PPRE2_DIV1;// '0xx'=/1; PCLK2APBPeriphClock is 72MHz
 		ulAHBClock = u32SysClock;					// 72MHz
-		ulAPB1Clock = ulAHBClock / 2;					// 36MHz
+		ulAPB1Clock = ulAHBClock / 2;				// 36MHz
 		ulAPB2PeriphClock = ulAHBClock;				// 72MHz
 		ulAPB2TimerClock = ulAPB2PeriphClock;		// 72MHz
 	}
@@ -412,7 +479,8 @@ void InitialiseExternalClock(void)
 
 	//Select the clock source and wait for it to become ready
 	RCC->CFGR |= RCC_CFGR_SW_PLL;
-	while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL);
+	while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL)
+		;
 
 }   // end of function InitialiseExternalClock()
 
@@ -426,14 +494,12 @@ void InitialiseExternalClock(void)
  * retval:		none
  *
  ****************************************************************/
-void InitialiseClockOutput(void)
-{
+void InitialiseClockOutput(void) {
 	// Set MCO2 to '11' to output PLL Clock.
-	//	RCC->CFGR |= RCC_CFGR_MCO2;
-	RCC->CFGR &= RCC_CFGR_MCO2;		// '00' to output SYS clock
-
+	RCC->CFGR |= RCC_CFGR_MCO2;
 	// Set MCO2 post-scaler to '110'  (= /4)
-	RCC->CFGR |= (RCC_CFGR_MCO2PRE_1 | RCC_CFGR_MCO2PRE_2);
+	RCC->CFGR |= (RCC_CFGR_MCO2PRE_2 | RCC_CFGR_MCO2PRE_1);
+	RCC->CFGR &= ~ RCC_CFGR_MCO2PRE_0;
 
 }		// end of 'InitialiseClockOutput' procedure.
 
@@ -446,8 +512,7 @@ void InitialiseClockOutput(void)
  * args:	none
  * retval:	Current System Clock frequency in Hz
  * *************************************************************************/
-uint32_t mainFetchSysClock(void)
-{
+uint32_t mainFetchSysClock(void) {
 	return u32SysClock;
 }
 
@@ -457,8 +522,7 @@ uint32_t mainFetchSysClock(void)
  * args:	none
  * retval:	Current AHB bus frequency in Hz
  * *************************************************************************/
-uint32_t mainFetchAHBClock(void)
-{
+uint32_t mainFetchAHBClock(void) {
 	return ulAHBClock;
 }
 
@@ -468,8 +532,7 @@ uint32_t mainFetchAHBClock(void)
  * args:	none
  * retval:	Current APB1bus frequency in Hz
  * *************************************************************************/
-uint32_t mainFetchAPB1Clock(void)
-{
+uint32_t mainFetchAPB1Clock(void) {
 	return ulAPB1Clock;
 }
 
@@ -479,8 +542,7 @@ uint32_t mainFetchAPB1Clock(void)
  * args:	none
  * retval:	Current APB2PeriphClock frequency in Hz
  * *************************************************************************/
-uint32_t mainFetchAPB2PeriphClock(void)
-{
+uint32_t mainFetchAPB2PeriphClock(void) {
 	return ulAPB2PeriphClock;
 }
 
@@ -490,25 +552,35 @@ uint32_t mainFetchAPB2PeriphClock(void)
  * args:	none
  * retval:	Current APB2TimerClock frequency in Hz
  * *************************************************************************/
-uint32_t mainFetchAPB2TimerClock(void)
-{
+uint32_t mainFetchAPB2TimerClock(void) {
 	return ulAPB2TimerClock;
 }
 
 // NOTE: There is also an APB2TimerClock but this does not seem to be accessible to the user.
 
 /*****************************************************************************
- *
- *
  * Function:		mainStoreSysClock
  * Synopsis:		Helper function to fetch SysClock value.
  * 					Called from CommandHandler module.
  * args:	none
  * retval:	Current System Clock frequency in MHz
  * *************************************************************************/
-void mainStoreSysClock(uint32_t u32NewVal)
-{
+void mainStoreSysClock(uint32_t u32NewVal) {
 	u32SysClock = u32NewVal;
 }
 
 //		end of main.c source file
+
+/****************************************************************************
+ * Function:	Delay
+ * Synopsis:	Delay (and block) for given number of microseconds.
+ * Arguments:	Number of microseconds to delay.
+ * RetVal:	none
+ *****************************************************************************/
+void Delay(uint32_t usec)
+{
+	 uint64_t ullStartTimeStamp;
+	 ullStartTimeStamp = SysTickGetTimeStamp();
+
+	 while (SysTickElapsedMicroseconds(ullStartTimeStamp) < usec);	// wait (and block)
+}

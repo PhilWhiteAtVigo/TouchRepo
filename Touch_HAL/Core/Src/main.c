@@ -190,7 +190,7 @@ static void MX_I2C3_Init(void)
     Error_Handler();
   }
   /* USER CODE BEGIN I2C3_Init 2 */
-  // Clear allthe reset flags in RCC:CSR register - fix for BUSY flag fault
+  // Clear all the reset flags in RCC:CSR register - fix for BUSY flag fault
   RCC->CSR |= RCC_CSR_RMVF;
   /* USER CODE END I2C3_Init 2 */
 

@@ -7,9 +7,29 @@
 
 #ifndef I3GGyro_H_
 #define I3GGyro_H_
+
+#include "stm32f429xx.h"
+#include "SPI_IO.h"
 // function prototypes
-void GyroInit(SPI_HandleTypeDef spi_handle);
-void GyroRun(void);
+void GyroInit(SPI_HandleTypeDef *spi_handle);
+void GyroRun(SPI_HandleTypeDef *spi_handle);
+//static inline void    GyroWrite(SPI_HandleTyprDef *spi_handle,
+//								  uint8_t u8RegisterAddress,
+//								  uint8_t u8DataToWrite),
+//static inline uint8_t GyroRead(sPI_HandleTypeDef *spi_handle,
+//								 uint8_t u8RegisterAddress);
+
+// device register addresses
+#define GYRO_REG_WHOAMI					0x0F
+#define GYRO_REG_STATUS					0x27		// STATUS_REG
+#define GYRO_REG_OUT_X_L				0x28
+#define GYRO_REG_OUT_X_H				0x29
+#define GYRO_REG_OUT_Y_L				0x2A
+#define GYRO_REG_OUT_Y_H				0x2B
+#define GYRO_REG_OUT_Z_L				0x2C
+#define GYRO_REG_OUT_Z_H				0x2D
+
+#define GYRO_STATUS_ZYX_DATA_AVAILABLE_BIT	0x08	// bit ZYXDA in STATUS_REG
 
 // chip functional defines
 // Defined configuration constants for CTRL_REG1 (at 20h)
@@ -44,7 +64,7 @@ void GyroRun(void);
 
 // Defined configuration constants for CTRL_REG2 (at 21h)
 #define CTRL2_HPFilterMode1_0_Normal0		0x0 << 6
-#define CTRL2_HPFilterMode1_0_SigRef			0x1 << 6
+#define CTRL2_HPFilterMode1_0_SigRef		0x1 << 6
 #define CTRL2_HPFilterMode1_0_Normal1		0x2 << 6
 #define CTRL2_HPFilterMode1_0_AutoResetInt	0x3 << 6
 
@@ -122,7 +142,7 @@ void GyroRun(void);
 #define CTRL4_ST1_0_Null				0x04
 #define CTRL4_ST1_0_SelfTestMinus		0x06
 #define CTRL4_ST1_0_SIM_4Wire			0x00
-#define CTRL$_ST1_0_SIM_3Wire			0x01
+#define CTRL4_ST1_0_SIM_3Wire			0x01
 
 
 // Defines configuration constants for CTRL_REG5 (at 24h)
@@ -164,13 +184,5 @@ void GyroRun(void);
 #define STATUS_YDA_Available			0x02
 #define STATUS_XDA_NotAvail				0x00
 #define STATUS_XDA_Avaiable				0x01
-
-#define GYRO_REG_OUT_X_L
-#define GYRO_REG_OUT_X_H
-#define GYRO_REG_OUT_Y_L
-#define GYRO_REG_OUT_Y_H
-#define GYRO_REG_OUT_Z_L
-#define GYRO_REG_OUT_Z_H
-
 
 #endif /* I3GGyro_H_ */

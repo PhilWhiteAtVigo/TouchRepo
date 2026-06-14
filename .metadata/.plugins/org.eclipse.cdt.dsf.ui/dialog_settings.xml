@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <section name="Workbench">
 	<section name="org.eclipse.cdt.dsf.debug.internal.ui.ExpressionInformationControlCreator$ExpressionInformationControl">
-		<item key="WIDTH" value="647"/>
-		<item key="HEIGHT" value="644"/>
+		<item key="WIDTH" value="1195"/>
+		<item key="HEIGHT" value="819"/>
 		<item key="SashWeightTree" value="636"/>
 		<item key="SashWeightDetails" value="363"/>
 	</section>

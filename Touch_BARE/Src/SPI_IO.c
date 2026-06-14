@@ -8,6 +8,8 @@
  */
 
 #include "SPI_IO.h"
+#include "Systick.h"
+#include "stm32f429xx.h"
 #include <stdint.h>
 
 /******************************************************************************
@@ -22,11 +24,11 @@
  * RetVal:			Timeout error flag
  *****************************************************************************/
  bool_t SPITransmit(SPI_HandleTypeDef * phSPI,
-		 	 	 	const uint8_t * pData,
+		 	 	 	uint8_t * pData,
 		 	 	 	uint16_t u16Size,
 					uint32_t u32Timeout)
  {
-	 bTimeoutErr = FALSE;
+	 bool_t bTimeoutErr = FALSE;
 	 volatile uint32_t tmpreg_ovr;
 	 uint8_t u8Zero = 0;
 	 uint8_t * pZero = &u8Zero;
@@ -47,9 +49,10 @@
 		// wait while any previous TX completes, TXE must be 1
 		if (((phSPI->Instance->SR) & SPI_SR_TXE) == SPI_SR_TXE)
 		{		// TXE is set, place next character to send in DR
-			*((volatile uint8_t *) &phSPI->Instance->DR) =
-										*((const uint8_t *) phSPI->pTxBuffPtr);
-			phSPI->pTxBuffPtr += sizeof(uint8_t);
+//			*((volatile uint8_t *) &phSPI->Instance->DR) =
+//										*((const uint8_t *) phSPI->pTxBuffPtr);
+			phSPI->Instance->DR = *pData;
+			pData += sizeof(uint8_t);
 			phSPI->u16TxCount--;
 		}
 		else		// TXE not yet set.  Test for timeout.
@@ -115,7 +118,7 @@
 	 uint16_t u16InitialTxCount;
 	 uint64_t ullSPIStartTimeStamp;
 	 bool_t bTxAllowed = TRUE;	// Initially in transmit state;  this is a state variable
-	 bTimeoutErr = FALSE;		// No timeout yet
+	 bool_t bTimeoutErr = FALSE;		// No timeout yet
 	 volatile uint32_t u32Count;
 
 //	 // Note the time we start this operation
@@ -234,3 +237,4 @@
  {
  	// do  nothing, ignore x.
  	return;
+}

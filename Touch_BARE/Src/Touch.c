@@ -8,15 +8,19 @@
  * Author:		SB + PLW
  ***************************************************************************/
 
-// Required heder files
+// Required header files
 //#include "stm32f4xx_hal.h"
+#include "main.h"
 #include "I2C_IO.h"
 #include "GlobalDefs.h"
-#include "touch.h"
+#include "Touch.h"
+#include "SysTick.h"
+#include <string.h>
 #include <stdint.h>
+#include <sys/unistd.h>
 
 // Local-only definitions
-#define STMPE811_DEVICE_ADDRESS		0x82
+#define STMPE811_DEVICE_ADDRESS		0x41
 #define STMPE811_DEVICE_ID 			0x811
 
 // Register addresses
@@ -60,106 +64,20 @@ I2C_HandleTypeDef hI2C;
 uint16_t STMPE811_ID;
 // Touch info
 uint16_t u16TouchPointX, u16TouchPointY;	// X/Y locations for touch feedback
+uint8_t u8TouchPointZ;
 uint32_t ulTouchCount;						// number of touch events
 uint8_t Value[2];						// declare array to hold I2C responses
 
 //Local-onlt function prototypes
 // I2C Helpers
-void I2CxWriteData(uint8_t u8Addr, uint8_t u8Reg, uint8_t u8Value);
-uint8_t I2CxReadBuffer(uint8_t u8Addr, uint8_t u8Reg, uint8_t *pBuffer, uint16_t u16Length);
-void I2CxError(void);
+//void I2CxWriteData(uint8_t u8Addr, uint8_t u8Reg, uint8_t *u8Value);
+//uint8_t I2CxReadBuffer(uint8_t u8Addr, uint8_t u8Reg, uint8_t *pBuffer, uint16_t u16Length);
 // STMPE811 functionality
-void STMPE811TSGetXY(uint16_t *u16X, uint16_t *u16Y);
-uint8_t STMPE811TSDetectTouch(uint8_t u8DeviceAddress);
-void STMPE811TSStart(uint8_t u8DeviceAdress);
+void STMPE811TSGetXY(I2C_HandleTypeDef * phI2C, uint16_t *u16X, uint16_t *u16Y, uint8_t *u8Z);
+uint8_t STMPE811TSDetectTouch(I2C_HandleTypeDef * phI2C);
+void STMPE811TSStart(I2C_HandleTypeDef * phI2C);
+void STMPE811IOEnableAF(I2C_HandleTypeDef * phI2C, uint8_t u8IOPin);
 
-/************************
- *     Helper Functions
- *     *****************/
-//  Local for I2CxWriteData()
-/*************************************************************************8*
- * Function:	I2CxWriteData()
- * Synopsis:	Write data via the I2C communications
- * Arguments:	Device Address
- * 				Register address to write to
- * RetVal:		none
- *****************************************************************************/
-void I2CxWriteData( uint8_t u8Addr, uint8_t u8Reg, uint8_t *u8Value)
-{
-	bool_t I2CStatus;
-
-	// Write to the required register
-	I2CStatus = I2CMemWrite(&hI2C, u8Addr, (uint16_t)u8Reg, I2C_MEMADD_SIZE_8BIT,
-			                   &u8Value, 1, I2CxTIMEOUT);
-	// Check the communications status
-	if (I2CStatus == FALSE)
-	{
-		// Indicate error
-		I2CxError();
-	}
-}
-
-/*************************************************************************8*
- * Function:	I2CxReadData()
- * Synopsis:	Read the data via the I2C communications
- * Arguments:	Device Address
- * 				Register address to read from
- * RetVal:		none
- *****************************************************************************/
-uint8_t I2CxReadData(uint8_t u8Addr, uint8_t u8Reg)
-{
-	bool_t I2CStatus;
-	uint8_t u8Value = 0;
-
-	// Read the register
-	I2CStatus = I2CMemRead (&hI2C, u8Addr, u8Reg, I2C_MEMADD_SIZE_8BIT,
-			                   &u8Value, 1, I2CxTIMEOUT);
-	// Check the communications status
-	if (I2CStatus == FALSE)
-	{
-		// Indicate error
-		I2CxError();
-	}
-	return u8Value;
-}
-
-/****************************************************************************
- * Function:	I2CxReadBuffer()
- * Synopsis:	Read a number of registers from the device
- * Arguments:	Address of the device
- * 				Register address to read from (start)
- * 				Buffer to load data read into
- * 				Number of registers to read
- * RetVal:		error indicator
- ************************************************************************* */
-bool_t I2CxReadBuffer(uint8_t u8Addr, uint8_t u8Reg, uint8_t *pu8Buffer, uint16_t u16Length)
-{
-	bool_t bErrorState = FALSE;
-	bool_t I2CStatus;
-
-	// Perform the required reaad/length
-	I2CStatus = I2CMemRead(&hI2C, u8Addr, u8Reg, I2C_MEMADD_SIZE_8BIT,
-							 pu8Buffer, u16Length,I2CxTIMEOUT);
-	// Check the communications status
-	if (I2CStatus == FALSE)
-	{
-		// Indicate error
-		bErrorState = TRUE;
-	}
-	return bErrorState;
-}
-
-/**************************************************************************
- * Function:	I2CxError()
- * Synopsis:	Calle if ever there's an I2C comms error.
- * Aruments:	none
- * RetVal:		none
- ***************************************************************************/
-void I2CxError (void)
-{
-	// Debugging breakpoint trap
-	asm("nop");
-}
 
 /****************************************************************************
  * Function:	STMPE811IOEnableAF()
@@ -168,18 +86,29 @@ void I2CxError (void)
  * 				Pins to set to AF
  * RetVal:		none
  ************************************************************************/
-void STMPE811IOEnableAF ( uint8_t u8DevAddr, uint8_t u8IOPin)
+void STMPE811IOEnableAF (I2C_HandleTypeDef *phI2C, uint8_t u8IOPin)
 {
 	uint8_t u8Tmp = 0;
 
-	// Get the current register value
-	u8Tmp = I2CxReadData(u8DevAddr, STMPE811_REG_IO_AF);
+	// Get the current AF register value
+	phI2C->u8CmdReg = STMPE811_REG_IO_AF;		// Command Register Address
+	phI2C->u16RxCount = 1;
+	phI2C->u32ErrorCode  = I2CMasterMemRead(phI2C);
+	if (phI2C->u32ErrorCode != 0)			// Check for error
+		I2CError("Touch.c", "STMPE811IOEnableAF", "Read AF", phI2C->u32ErrorCode);
 
-	// Enable tyhe selected pins for Alternate function
-	u8Tmp &= ~(uint8_t)u8IOPin;
+	// Enable the selected pins for Alternate function
+	u8Tmp = phI2C->u8RxBuff[0];
+	u8Tmp &= ~u8IOPin;		// Clear bit for pin
 
 	// Write back new register value
-	I2CxWriteData(u8DevAddr, STMPE811_REG_IO_AF, u8Tmp);
+	phI2C->u8TxBuff[0] = u8Tmp;
+	phI2C->u16TxCount = 1;
+	phI2C->u32ErrorCode  = I2CMasterMemWrite(phI2C);
+	if (phI2C->u32ErrorCode != 0)			// Check for error
+	{
+		I2CError("touch.c", "STMPE811IOEnableAF", "Write AF", phI2C->u32ErrorCode);
+	}
 }
 
 /***********************************************************************
@@ -189,25 +118,52 @@ void STMPE811IOEnableAF ( uint8_t u8DevAddr, uint8_t u8IOPin)
  * 				pointer to Y
  * RetVal:		none
  ***********************************************************************/
-void STMPE811TSGetXY ( uint16_t *u16X, uint16_t *u16Y)
+void STMPE811TSGetXY (I2C_HandleTypeDef *phI2C, uint16_t *u16X, uint16_t *u16Y, uint8_t *u8Z)
 {
-	uint8_t u8DataXYZ[4];
+//	uint8_t u8DataXYZ[4] = {0, 0, 0, 0};
 	uint32_t ulDataXYZ;
 
+	phI2C->u32ErrorCode = 0;
+
 	// Read the request register
-	I2CxReadBuffer(STMPE811_DEVICE_ADDRESS, STMPE811_REG_TSC_DATA_NON_INC,
-					u8DataXYZ, sizeof(u8DataXYZ));
+	phI2C->u8CmdReg = STMPE811_REG_TSC_DATA_NON_INC;		// Command Register Address
+	phI2C->u8RxBuff[0] = phI2C->u8RxBuff[1]
+					   = phI2C->u8RxBuff[2]
+					   = phI2C->u8RxBuff[3]
+					   = phI2C->u8RxBuff[4]
+					   = phI2C->u8RxBuff[5] = 0x0;							// Clear Rx Buffer
+		phI2C->u16RxCount = 4;									// Expected to return 4 bytes
+
+	phI2C->u32ErrorCode = I2CMasterMemRead(phI2C);
+	if (phI2C->u32ErrorCode != 0)
+		I2CError("Touch.c", "STMPE811GetXY", "Get XYZ", phI2C->u32ErrorCode);
+
 	// Calculate position values
-	ulDataXYZ = ((u8DataXYZ[0] << 24) | (u8DataXYZ[1] << 16)
-			                          | (u8DataXYZ[2] << 8)
-									  | (u8DataXYZ[3] << 0));
+	ulDataXYZ = ((phI2C->u8RxBuff[0] << 24) | (phI2C->u8RxBuff[1] << 16)
+			                          	    | (phI2C->u8RxBuff[2] << 8)
+											| (phI2C->u8RxBuff[3] << 0));
 	*u16X = (ulDataXYZ >> 20) & 0x00000FFF;
-	*u16Y = (ulDataXYZ >>8) & 0x00000FFF;
+	*u16Y = (ulDataXYZ >> 8)  & 0x00000FFF;
+	*u8Z  = ulDataXYZ         & 0x000000FF;
 
 	// Reset FIFO
-	I2CxWriteData(STMPE811_DEVICE_ADDRESS, STMPE811_REG_FIFO_STA, 0x001);
+	phI2C->u32ErrorCode = 0;
+
+	phI2C->u8CmdReg = STMPE811_REG_FIFO_STA;
+	phI2C->u8TxBuff[0] = 0x01;
+	phI2C->u16TxCount = 1;
+	phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+	if (phI2C->u32ErrorCode != 0)
+		I2CError("Touch.c", "STMPE811GetXY", "Reset FIFO", phI2C->u32ErrorCode);
 	// Enable FIFO signal again
-	I2CxWriteData(STMPE811_DEVICE_ADDRESS, STMPE811_REG_FIFO_STA, 0x00);
+	phI2C->u8TxBuff[0] = 0x00;
+	phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+	if (phI2C->u32ErrorCode != 0)
+	{
+		I2CError("Touch.c", "STMPE811GetXY", "Enable FIFO", phI2C->u32ErrorCode);
+	}
+
+	return;
 }
 
 /*************************************************************************
@@ -216,19 +172,31 @@ void STMPE811TSGetXY ( uint16_t *u16X, uint16_t *u16Y)
  * Arguments:	Device address
  * RetVal:		Touch detected state (TRUE/FALSE  (bool_t)
  **********************************************************************/
-bool_t STMPE811TSDetectTouch(uint8_t u8DeviceAddress)
+bool_t STMPE811TSDetectTouch(I2C_HandleTypeDef *phI2C)
 {
 	bool_t bState;
 	bool_t bTouched = FALSE;
 
 	// Read the touch status register and check for the status of the Z-bit
-	uint8_t u8Reslt = I2CxReadData(u8DeviceAddress, STMPE811_REG_TSC_CTRL);
-	bState = ( u8Reslt & REG_TSC__TS_CTRL_STATUS	)
-			   == REG_TSC__TS_CTRL_STATUS;
-	// Bit set
+	phI2C->u8CmdReg = STMPE811_REG_TSC_CTRL;		// Command Register Address
+	phI2C->u16TxCount = 0;
+	phI2C->u16RxCount = 1;
+	phI2C->u32ErrorCode  = I2CMasterMemRead(phI2C);
+	if (phI2C->u32ErrorCode != 0)
+		I2CError("Touch.c", "STMPE811TSDetectTouch", "Read TS status", phI2C->u32ErrorCode);
+	bState = (phI2C->u8RxBuff[0] & REG_TSC__TS_CTRL_STATUS) == REG_TSC__TS_CTRL_STATUS;
+
+	// Test bit
 	if (bState)
 	{
-		if (I2CxReadData(u8DeviceAddress, STMPE811_REG_FIFO_SIZE) > 0)
+		// Bit set
+		phI2C->u8CmdReg = STMPE811_REG_FIFO_SIZE;		// Command Register Address
+		phI2C->u16TxCount = 0;
+		phI2C->u16RxCount = 1;
+		phI2C->u32ErrorCode= I2CMasterMemRead(phI2C);
+		if (phI2C->u32ErrorCode != 0)
+			I2CError("Touch.c", "STMPE811TSDetectTouch", "Read TS touched", phI2C->u32ErrorCode);
+		if (phI2C->u8RxBuff[0] > 0)
 		{
 			// Touch detected
 			bTouched = TRUE;
@@ -238,9 +206,18 @@ bool_t STMPE811TSDetectTouch(uint8_t u8DeviceAddress)
 	{
 		// No touch detected
 		// Reset FIFO
-		I2CxWriteData(u8DeviceAddress, STMPE811_REG_FIFO_STA, 0x01);
+		phI2C->u32ErrorCode = 0;
+		phI2C->u8CmdReg = STMPE811_REG_FIFO_STA;
+		phI2C->u8TxBuff[0] = 1;
+		phI2C->u16TxCount = 1;
+		phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+		if (phI2C->u32ErrorCode != 0)
+			I2CError("Touch.c", "STMPE811TSDetectTouch", "Reset FIFO", phI2C->u32ErrorCode);
 		// Enable the FIFO again
-		I2CxWriteData(u8DeviceAddress, STMPE811_REG_FIFO_STA, 0x00);
+		phI2C->u8TxBuff[1] = 0;
+		phI2C->u32ErrorCode  = I2CMasterMemWrite(phI2C);
+		if (phI2C->u32ErrorCode != 0)
+			I2CError("Touch.c", "STMPE811TSDetectTouch", "Enable FIFO", phI2C->u32ErrorCode);
 	}
 
 	return bTouched;
@@ -252,45 +229,64 @@ bool_t STMPE811TSDetectTouch(uint8_t u8DeviceAddress)
  * Arguments:	Device address
  * RetVal:		none
  ****************************************************************************/
-void STMPE811TSStart (uint8_t u8DeviceAddress)
+void STMPE811TSStart (I2C_HandleTypeDef * phI2C)
 {
-	uint8_t u8Mode;
 
 	// Get current register value for CTRL2
-	u8Mode = I2CxReadData(u8DeviceAddress, STMPE811_REG_SYS_CTRL2);
+	phI2C->u8CmdReg = STMPE811_REG_SYS_CTRL2;
+	phI2C->u16TxCount = 0;
+	phI2C->u16RxCount = 1;
+	// Read the Mode value into u8RxBuff[0]
+	phI2C->u32ErrorCode= I2CMasterMemRead(phI2C);
+	// Save result as u8Mode (local)
+	uint8_t u8Mode = phI2C->u8RxBuff[0];
 
 	//Set the functionalities to beEnabled
 	// Touch Screen Controller (TSC), ADC  and Temperature Sensor (TS)
-	u8Mode &= ~(REG_SYS_CTRL2_IO_FCT);
+	u8Mode  &= ~(REG_SYS_CTRL2_IO_FCT);
 
 	// Write the new register value
-	I2CxWriteData(u8DeviceAddress, STMPE811_REG_SYS_CTRL2, u8Mode);
+	phI2C->u8TxBuff[0] = u8Mode;
+	phI2C->u16TxCount = 1;
+	if ((phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C) != 0))
+			I2CError("Touch.c", "STMPE811TSStart", "Set Mode TS, ADC, TempSensor", phI2C->u32ErrorCode);
 
 	// Select TSC pins in TSC Alternate mode
-	STMPE811IOEnableAF(u8DeviceAddress, REG_TO_AF_TOUCH_ID_ALL);
+	STMPE811IOEnableAF(phI2C, REG_TO_AF_TOUCH_ID_ALL);
 
 	// Set the functionalities to be Enabled
-	//u8Mode &= ~(REG_SYS_CTRL2_TSC_FCT | REG_SYS_CTRL2_ADC_FCT);
 	u8Mode &= ~(REG_SYS_CTRL2_TSC_FCT | REG_SYS_CTRL2_ADC_FCT | REG_SYS_CTRL2_TS_FCT);
 
 	// Set the new register value
 	// Note: temperature sensor needed to compensate for touch screen parameter.
 	// ADC is used for 4-wire touch screen operation
-	I2CxWriteData(u8DeviceAddress, STMPE811_REG_SYS_CTRL2, u8Mode);
+	phI2C->u8CmdReg = STMPE811_REG_SYS_CTRL2;	// Command Reg Addr
+	phI2C->u8TxBuff[0] = u8Mode;
+	phI2C->u16TxCount = 1;
+	if ((phI2C->u32ErrorCode= I2CMasterMemWrite(phI2C)) != 0)
+		I2CError("Touch.c", "STMPE811TSStart", "Set Mode TS, ADC, TempSensor", phI2C->u32ErrorCode);
 
 	// Select sample time - bit numbers and DC Reference
-	I2CxWriteData(u8DeviceAddress, STMPE811_REG_ADC_CTRL1,
-					REG_SYS_CTRL1_12_BIT_ADC | REG_SYS_CTRL1_SAMPLE_TIME_80CLK);
-
+	phI2C->u8CmdReg = STMPE811_REG_ADC_CTRL1;		// Command Register Address
+	phI2C->u8TxBuff[0] = REG_SYS_CTRL1_12_BIT_ADC | REG_SYS_CTRL1_SAMPLE_TIME_80CLK;
+	phI2C->u16TxCount = 1;
+	phI2C->u32ErrorCode= I2CMasterMemWrite(phI2C);
 	// Wait for 5 milli-secs as the above seems to take time to complete
 	//   internally and another command won't work.
 	// I've not been able to find this in the Ref. document but it fails
 	//   to initiate without it.
 	// The rest of the configuration can go at full speed.
-	//HAL_Delay(5);
+	Delay(5000);
+	if (phI2C->u32ErrorCode != 0)
+		I2CError("Touch.c", "STMPE811TSStart", "Set sample time", phI2C->u32ErrorCode);
 
 	//Select the ADC clock speed: 3.25MHz
-	I2CxWriteData(u8DeviceAddress, STMPE811_REG_ADC_CTRL2, REG_ADC_CTRL2_3_25MHz);
+	phI2C->u8CmdReg = STMPE811_REG_ADC_CTRL2;		// Command Register Address
+	phI2C->u8TxBuff[0] = REG_ADC_CTRL2_3_25MHz;
+	phI2C->u16TxCount = 1;
+	phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+	if (phI2C->u32ErrorCode != 0)
+		I2CError("Touch.c", "STMPE811TSStart", "Set ADC clock", phI2C->u32ErrorCode);
 
 	//Select 2nF filter capacitor
 	/* Configuration:
@@ -298,127 +294,133 @@ void STMPE811TSStart (uint8_t u8DeviceAddress)
 	 * 		Touch delay time			500uSec     (0x03 << 3)
 	 * 		Panel driver setting time:	500uSec     (0x02)
 	 */
-	I2CxWriteData(u8DeviceAddress, STMPE811_REG_TSC_CTRL,
-									REG_TSC_CFG_4_SAMPLES         |
-									REG_TSC_CFG_TOUCH_DELAY_500uS |
-									REG_TSC_CFG_SETTING_TIME_500uS  );
-	// Configure touch threshold: single point reading
-	I2CxWriteData(u8DeviceAddress, STMPE811_REG_FIFO_STA, 0x01);
+	phI2C->u8CmdReg =  STMPE811_REG_TSC_CTRL;		// Command Register Address
+	phI2C->u8TxBuff[0] = REG_TSC_CFG_4_SAMPLES          |
+			 	 	 	 REG_TSC_CFG_TOUCH_DELAY_500uS  |
+						 REG_TSC_CFG_SETTING_TIME_500uS;
+	phI2C->u16TxCount = 1;
+	phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+	if (phI2C->u32ErrorCode != 0)
+			I2CError("Touch.c", "STMPE811TSStart", "touch samples, delay, panel driver", phI2C->u32ErrorCode);
 
-	/* Set the range and accuracy of the pressure ****
+	// Configure touch threshold: single point reading
+	phI2C->u8CmdReg = STMPE811_REG_FIFO_STA;
+	phI2C->u8TxBuff[0] = 0x01;
+	phI2C->u16TxCount = 1;
+	phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+	if (phI2C->u32ErrorCode != 0)
+		I2CError("Touch.c", "STMPE811Start", "touch threshold", phI2C->u32ErrorCode);
+
+	// Put the FIFO back in operational mode
+	phI2C->u8CmdReg = STMPE811_REG_FIFO_STA;
+	phI2C->u8TxBuff[0] = 0x00;
+	phI2C->u16TxCount = 1;
+	phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+	if (phI2C->u32ErrorCode != 0)
+		I2CError("Touch.c", "STMPE811Start", "reenable FIFO", phI2C->u32ErrorCode);
+
+	/* Set the range and accuracy of the  pressure measurement
 	 * 		Fractional part:	7
 	 * 		Whole part:			1
 	 */
-	I2CxWriteData(u8DeviceAddress, STMPE811_REG_TSC_FRACT_XYZ, 0x01);
+	phI2C->u8CmdReg = STMPE811_REG_TSC_FRACT_XYZ;
+	phI2C->u8TxBuff[0] = 0x01;
+	phI2C->u16TxCount = 1;
+	phI2C->u32ErrorCode|= I2CMasterMemWrite(phI2C);
+	if (phI2C->u32ErrorCode != 0)
+		I2CError("Touch.c", "STMPE811Start", "touch pressure", phI2C->u32ErrorCode);
 
-	//Set thge driving current capability of the device for TSC pins: 50mA
-	I2CxWriteData(u8DeviceAddress, STMPE811_REG_TSC_I_DRIVE, 0x01);
+	//Set the driving current capability of the device for TSC pins: 50mA
+	phI2C->u8CmdReg = STMPE811_REG_TSC_I_DRIVE;
+	phI2C->u8TxBuff[0] = 0x01;
+	phI2C->u16TxCount = 1;
+	phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+	if (phI2C->u32ErrorCode != 0)
+		I2CError("Touch.c", "STMPE811Start", "touch drive current", phI2C->u32ErrorCode);
 
 	/* touch Screen Configuration
 	 * 			No window tracking index
 	 * 			XYZ acquisition mode
 	 */
-	I2CxWriteData(u8DeviceAddress, STMPE811_REG_TSC_CTRL, 0x01);
+	phI2C->u8CmdReg = STMPE811_REG_TSC_CTRL;
+	phI2C->u8TxBuff[0] = 0x01;
+	phI2C->u16TxCount = 1;
+	phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+	if (phI2C->u32ErrorCode != 0)
+		I2CError("Touch.c", "STMPE811Start", "touch window/acquisition", phI2C->u32ErrorCode);
 
 	// Clear all the status pending bits, if any
-	I2CxWriteData(u8DeviceAddress, STMPE811_REG_INT_STA, 0xFF);
+	phI2C->u8CmdReg = STMPE811_REG_INT_STA;
+	phI2C->u8TxBuff[0] = 0xFF;
+	phI2C->u16TxCount = 1;
+	phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+	Delay(2000);
+	if (phI2C->u32ErrorCode != 0)
+		I2CError("Touch.c", "STMPE811Start", "clear sending bits", phI2C->u32ErrorCode);
 
-	// Wait for 2 millio-secs
-	usleep(2000)
-
+	// Wait for 2 milli-secs
+	Delay(2000);
+}
 	/*********************************************************************
-	 * **    The STMPE811 device is noiw ready for use     ****************
+	 * **    The STMPE811 device is now ready for use     ****************
 	 * *******************************************************************/
 
-}
 
 /****************************************************************************
  * Function:	TouchInit()
  * Synopsis:	Initialise touch screen I2C interface
- * Arguments:	Hanle to I2C interface to use
+ * Arguments:	Handle to I2C interface to use
  * RetVal:		none
  ****************************************************************************/
- void TouchInit(I2C_HandleTypeDef New_hI2C)
+ void TouchInit(I2C_HandleTypeDef *phI2C)
  {
-	 // Store the handler to the relevant I2C interface to use
-	 hI2C = New_hI2C;
 
-	 //See if we can fetch the device ID
-	 // Shut down and restart the device
-	 I2CxWriteData(STMPE811_DEVICE_ADDRESS, STMPE811_REG_SYS_CTRL1,
-	 	 	 	 	 	 	 	 	 	 	 REG_SYS_CTRL1_SOFT_RESET_ON);
-	 usleep(10000);
-	 I2CxWriteData(STMPE811_DEVICE_ADDRESS, STMPE811_REG_SYS_CTRL1,
-	 	 	 	 	 	 	 	 	 	 	 REG_SYS_CTRL1_SOFT_RESET_OFF);
-	 usleep(2000);
 
-	 hI2C.ErrorCode = 0;		// ops above set ErrorCode to 32; reset
+	 // I2C3 has already been initialised at this point
+	 //  and the Buffer pointers point to static memoryin main.c
 
+	  // Shut down and restart the device
+	  phI2C->u8CmdReg = STMPE811_REG_SYS_CTRL1;
+	  phI2C->u8TxBuff[0] = REG_SYS_CTRL1_SOFT_RESET_ON;
+	  phI2C->u16TxCount = 1;
+	  phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+	  Delay(10000);			// Pause for reset
+	  if (phI2C->u32ErrorCode != 0)
+		  I2CError("Touch.c", "TouchInit", "Shutdown device", phI2C->u32ErrorCode);
+
+	  phI2C->u8TxBuff[0] = REG_SYS_CTRL1_SOFT_RESET_OFF;
+	  phI2C->u16TxCount = 1;
+	  phI2C->u32ErrorCode = I2CMasterMemWrite(phI2C);
+	  Delay(2000);		// Pause for reset
+	  if (phI2C->u32ErrorCode != 0)
+		  I2CError("Touch.c", "TiuchInit", "Restart device", phI2C->u32ErrorCode);
 
 	 // Start the touch screen operations
-	 STMPE811TSStart(STMPE811_DEVICE_ADDRESS);
+	 STMPE811TSStart(phI2C);
+// ***********************************************************************
 
+	 uint8_t ID[2];
 	 // Read the device ID and check it is 0x811 (16 bits)
-	 uint8_t ID[2] ={0,0};
-	 ID[0] = I2CxReadData(STMPE811_DEVICE_ADDRESS,
-			 	  	  	  STMPE811_REG_CHIP_ID_MSB);
-	 ID[1] = I2CxReadData(STMPE811_DEVICE_ADDRESS,
-			 	  	  	  STMPE811_REG_CHIP_ID_LSB);
+	 phI2C->u8CmdReg = STMPE811_REG_CHIP_ID_MSB;		// Command Register Address
+	 phI2C->u16RxCount = 1;
+	 phI2C->u32ErrorCode = I2CMasterMemRead(phI2C);
+	 if (phI2C->u32ErrorCode != 0)
+		  I2CError("Touch.c", "TouchInit", "Read ID MSB", phI2C->u32ErrorCode);
+	 ID[0] = phI2C->u8RxBuff[0];
+
+	 phI2C->u8CmdReg = STMPE811_REG_CHIP_ID_LSB;
+	 phI2C->u16RxCount = 1;
+	 phI2C->u32ErrorCode = I2CMasterMemRead(phI2C);
+	  if (phI2C->u32ErrorCode != 0)
+		  I2CError("Touch.c", "TouchInit", "Read ID LSB", phI2C->u32ErrorCode);
+	  ID[1] = phI2C->u8RxBuff[0];
+
 	 STMPE811_ID = (ID[0] << 8) | ID[1];
 	 __NOP();
+	 // trap if ID is incorrect
+	 if (STMPE811_ID != 0x811)
+		 while(1);
 	 // end of TouchInit() function
- }
-
- /********************************************************************************
-  * Function:	Test811ID()
-  * Synopsis:	Fetch the 811 device's two-byte ID and compare to the expected
-  * 			 value., which is 0x*11.
-  * Arguments:	Pointer to I2C3 handle.
-  * RetVal:		bool_t, TRUE = OK, IDs match; FALSE IDs do not match.
-  *******************************************************************************/
- bool_t Test811ID(I2C_HandleTypeDef *phI2C)
- {
-	 // Fetch the STMPE811 device's ID (expected to be ox8011)
-	 // Use the blocking (will wait until complete) HAL function to read data via I2C
-	 // Read the least significant byte
-	 bool_t I2CStatus;		// declare a 'status' variable
-
-	I2CStatus = I2CMemRead ( phI2C,						// I2C interface
-			 	 	 	 	 	STMPE811_DEVICE_ADDRESS,	// slave device address + write bit
-								STMPE811_REG_CHIP_ID_LSB,	// device registeraddress
-								I2C_MEMADD_SIZE_8BIT,		// mem. size perr address (8-bit)
-								&Value[0],					// address of where to store value
-								1,							// Number of addresses to read
-								 I2CxTIMEOUT);				// Timeout period if slave
-	 	 	 	 	 	 	 	 	 	 	 	 	 	 	//    doesn't respond
-	 // Check the communications status
-	 if (I2CStatus == FALSE)
-	 {
-		 // debug break point trap
-		 __NOP();
-	 }
-
-	 // Read the most significant byte
-	 I2CStatus = I2CMemRead ( &hI2C,						// I2C interface
-			 	 	 	 	 	STMPE811_DEVICE_ADDRESS,	// slave device address + write bit
-								STMPE811_REG_CHIP_ID_MSB,	// device register address
-								I2C_MEMADD_SIZE_8BIT,		// mem. size perr address (8-bit)
-								&Value[1],					// address of where to store value
-								1,							// Number of addresses to read
-								 I2CxTIMEOUT);				// Timeout period if slave
-	 	 	 	 	 	 	 	 	 	 	 	 	 	 	//    doesn't respond
-	 // Check the communications status
-	 if (I2CStatus == FALSE)
-	 {
-		 // debug break point trap
-		 asm("nop");
-	 }
-
-	 // Formulate the ID Value
-	 STMPE811_ID = Value[0] | (Value[1] << 8);
-
-	 return (STMPE811_ID == STMPE811_DEVICE_ID);		// return TRUE/FALSE
-
  }
 
  /**************************************************************************
@@ -428,17 +430,21 @@ void STMPE811TSStart (uint8_t u8DeviceAddress)
   * 			Arguments:	none
   * 			RetVal:		none
   **************************************************************************/
- void TouchProcess(void)
+ void TouchProcess(I2C_HandleTypeDef * phI2C)
  {
+	 // Reset I2C Device address
+	 phI2C->u8DevAddr = TOUCHSCREEN_I2C_DEVICE_ADDRESS;
+
 	 // Has touch been indicated?
-	 bool_t bTouchDetected = STMPE811TSDetectTouch(STMPE811_DEVICE_ADDRESS);
+	 bool_t bTouchDetected = STMPE811TSDetectTouch(phI2C);
 	 if (bTouchDetected)
 	 {
 		 // Increment touch count and fetch X/Y Values for the touch point
 		 ulTouchCount++;
-		 STMPE811TSGetXY(&u16TouchPointX, &u16TouchPointY);
-		 __NOP();		// Set dynamic breakpoint "X=%d  Y=%d\n", u16TouchPointX, u16TouchPointY
+		 STMPE811TSGetXY(phI2C, &u16TouchPointX, &u16TouchPointY, &u8TouchPointZ);
+		 __NOP();		// Set dynamic breakpoint "X=%d  Y=%d  Z=%d\n", u16TouchPointX, u16TouchPointY, u16TouchPointZ
 	 }
  }
 
  // End of touch.c source file
+

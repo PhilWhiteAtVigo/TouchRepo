@@ -12,24 +12,39 @@
 
 #include <stdint.h>
 #include "GlobalDefs.h"
+#include "stm32f429xx.h"
+
+// Local defines - used in I2C_IO.c and Touch.c
+#define I2C_OAR1_NOTSLAVE				0x0000
+#define I2C_OAR1_ADDRESSINGMODE_7BIT   ~I2C_OAR1_ADDMODE
+#define I2C_OAR1_ADDRESSINGMODE_10BIT	I2C_OAR1_ADDMODE
+#define I2C_OAR2_NOTSLAVE				0x00000
+#define I2C_OAR2_DUALADDRESS_ENABLE		I2C_OAR2_ENDUAL
+#define I2C_OAR2_DUALADDRESS_DISABLE   ~I2C_OAR2_ENDUAL
+
+#define I2C_CR1_GENERALCALL_ENABLE		I2C_CR1_ENGC
+#define I2C_CR1_GENERALCALL_DISABLE	   ~I2C_CR1_ENGC
+#define I2C_CR1_NOSTRETCH_ENABLE		I2C_CR1_NOSTRETCH
+#define I2C_CR1_NOSTRETCH_DISABLE	   ~I2C_CR1_NOSTRETCH
+#define I2C_CR1_BUSMODE_I2CBUS		   ~I2C_SMBUS
+#define I2C_CR1_BUSMODE_SMBUS			I2C_SMBUS
+#define I2C_CR1_SWRST_ON				I2C_CR1_SWRST
+#define I2C_CR1_SWRST_OFF			   ~I2C_CR1_SWRSR
+
+#define I2C_CR2_FREQ_36MHz				0d36
+
+#define I2C_CCR_MODE_Sm					I2C_CCR_FS
+#define I2C_CCR_MODE_Fm				   ~I2C_CCR_FS
+#define I2C_CCR_DUTYCYCLE_16_9			I2C_CCR_DUTY
+#define I2C_CCR_DUTYCYCLE_2			   ~I2C_CCR_DUTY
+
+#define I2C_ADDRESSINGMODE_7BIT			0
+#define I2C_ADDRESSINGMODE_10BIT		1
 
 
+//  Declarations of HAL-like data structures
 
 #define __IO		volatile
-
-typedef struct
-{
-  __IO uint32_t CR1;        /*!< I2C Control register 1,     Address offset: 0x00 */
-  __IO uint32_t CR2;        /*!< I2C Control register 2,     Address offset: 0x04 */
-  __IO uint32_t OAR1;       /*!< I2C Own address register 1, Address offset: 0x08 */
-  __IO uint32_t OAR2;       /*!< I2C Own address register 2, Address offset: 0x0C */
-  __IO uint32_t DR;         /*!< I2C Data register,          Address offset: 0x10 */
-  __IO uint32_t SR1;        /*!< I2C Status register 1,      Address offset: 0x14 */
-  __IO uint32_t SR2;        /*!< I2C Status register 2,      Address offset: 0x18 */
-  __IO uint32_t CCR;        /*!< I2C Clock control register, Address offset: 0x1C */
-  __IO uint32_t TRISE;      /*!< I2C TRISE register,         Address offset: 0x20 */
-  __IO uint32_t FLTR;       /*!< I2C FLTR register,          Address offset: 0x24 */
-} I2C_TypeDef;
 
 typedef enum
 {
@@ -39,24 +54,6 @@ typedef enum
   I2C_MODE_MEM                = 0x40U    /*!< I2C communication is in Memory Mode       */
 
 } I2C_ModeTypeDef;
-
-typedef struct
-{
-  __IO uint32_t CR;     /*!< DMA stream x configuration register      */
-  __IO uint32_t NDTR;   /*!< DMA stream x number of data register     */
-  __IO uint32_t PAR;    /*!< DMA stream x peripheral address register */
-  __IO uint32_t M0AR;   /*!< DMA stream x memory 0 address register   */
-  __IO uint32_t M1AR;   /*!< DMA stream x memory 1 address register   */
-  __IO uint32_t FCR;    /*!< DMA stream x FIFO control register       */
-} DMA_Stream_TypeDef;
-
-typedef struct
-{
-  __IO uint32_t LISR;   /*!< DMA low interrupt status register,      Address offset: 0x00 */
-  __IO uint32_t HISR;   /*!< DMA high interrupt status register,     Address offset: 0x04 */
-  __IO uint32_t LIFCR;  /*!< DMA low interrupt flag clear register,  Address offset: 0x08 */
-  __IO uint32_t HIFCR;  /*!< DMA high interrupt flag clear register, Address offset: 0x0C */
-} DMA_TypeDef;
 
 typedef struct
 {
@@ -83,7 +80,7 @@ typedef struct
                                  //   It specifies the amount of data to be transferred in a single non interruptible
                                  //     transaction.
                                  //   @note The burst mode is possible only if the address Increment mode is enabled.
-}DMA_InitTypeDef;
+} DMA_InitTypeDef;
 
 
 typedef struct
@@ -93,54 +90,62 @@ typedef struct
   void                       *Parent;                                                          /*!< Parent object state                    */
   __IO uint32_t              ErrorCode;                                                        /*!< DMA Error code                          */
   uint32_t                   StreamBaseAddress;                                                /*!< DMA Stream Base Address                */
-  uint32_t                   StreamIndex;                                                      /*!< DMA Stream Index                       */
+  uint32_t                   StreamIndex;
+  uint8_t 					 *pTxBuffPtr;
+  uint16_t					 u16TxCount;
+  uint16_t					 u16TxSize;
+  uint8_t					 *pRxBuffPtr;
+  uint16_t					 u16RxCount;
+  uint16_t 					 u16RxSize;
+/*!< DMA Stream Index                       */
 } DMA_HandleTypeDef;
 
 typedef struct
 {
-  uint32_t ClockSpeed;       // Specifies the clock frequency.
-   uint32_t DutyCycle;        // Specifies the I2C fast mode duty cycle.
-   uint32_t OwnAddress1;      // Specifies the first device own address.
+   uint32_t BusMode;		  // Specifies bus mode: I2C or SMB
+   uint32_t ClockSpeed;       // Specifies the clock frequency.
    uint32_t AddressingMode;   // Specifies if 7-bit or 10-bit addressing mode is selected.
-   uint32_t DualAddressMode;  // Specifies if dual addressing mode is selected.
+   uint32_t AcknowledgeEnable;// Specifies if    uint32_t DutyCycle;        // Specifies the I2C fast mode duty cycle.
+   uint32_t DutyCycle;		  // I2C clock Duty Cycle for fast mode
+   uint32_t OwnAddress1;      // Specifies the first device own address.
    uint32_t OwnAddress2;      // Specifies the second device own address if dual addressing mode is selected
+   uint32_t DualAddressMode;  // Specifies if dual addressing mode is selected.
    uint32_t GeneralCallMode;  // Specifies if general call mode is selected.
    uint32_t NoStretchMode;    // Specifies if nostretch mode is selected.
  } I2C_InitTypeDef;
 
 typedef struct
 {
-  I2C_TypeDef                *Instance;      // I2C registers base address
-  I2C_InitTypeDef            Init;           // I2C communication parameters
-  uint8_t                    *pBuffPtr;      // Pointer to I2C transfer buffer
-  uint16_t                   XferSize;       // I2C transfer size
-  __IO uint16_t              XferCount;      // I2C transfer counter
-  __IO uint32_t              XferOptions;    // I2C transfer options
-  __IO uint32_t              PreviousState;  // I2C communication Previous state and mode
-          	  	  	  	  	  	  	  	  	 // context for internal usage
-  DMA_HandleTypeDef          *hdmatx;        // I2C Tx DMA handle parameters
-  DMA_HandleTypeDef          *hdmarx;        // I2C Rx DMA handle parameters
-  __IO I2C_ModeTypeDef   	 Mode;           // I2C communication mode
-  __IO uint32_t              ErrorCode;      // I2C Error code
-  __IO uint32_t              Devaddress;     // I2C Target device address
-  __IO uint32_t              Memaddress;     // I2C Target memory address
-  __IO uint32_t              MemaddSize;     // I2C Target memory address  size
-  __IO uint32_t              EventCount;     // I2C Event counter
+  __IO I2C_TypeDef          *Instance;       // I2C registers base address
+  __IO I2C_InitTypeDef       Init;           // I2C communication parameters
+  __IO uint8_t               u8TxBuff[2];       // Allocat memory to I2C transmit buffer
+  __IO uint8_t				 u8RxBuff[6];	   	  // Pointer to the receive buffer
+  __IO uint8_t *			 pRxBuffPtr;	  // Pointer to Receive buffer
+  __IO uint8_t *			 pTxBuffPtr;      // Poiter to transmit buffer
+  __IO uint16_t              u16TxCount;      // Count of bytes to transmit
+  __IO uint16_t              u16RxCount;      //  Count of bytes to receive or actually received
+  __IO uint32_t              XferOptions;     // I2C transfer options
+  __IO uint32_t              PreviousState;   // I2C communication Previous state and mode
+          	  	  	  	  	  	  	  	  	  // context for internal usage
+  DMA_HandleTypeDef          *hdmatx;         // I2C Tx DMA handle parameters
+  DMA_HandleTypeDef          *hdmarx;         // I2C Rx DMA handle parameters
+  __IO I2C_ModeTypeDef   	 Mode;            // I2C communication mode
+  __IO uint32_t              u32ErrorCode;    // I2C Error code
+  __IO uint8_t               u8DevAddr;    	  // I2C Target device address
+  __IO uint8_t               u8CmdReg;		  // I2C Target memory address
+  __IO uint16_t              u16MemAddrSize;  // I2C Target memory address  size
+  __IO uint32_t              u32EventCount;   // I2C Event counter
 } I2C_HandleTypeDef;
 
+// End of structure declarations
+
+
 // I2C bare metal access function prototypes
-bool_t I2CMemWrite(I2C_HandleTypeDef *hI2C,
-				   uint8_t u8Addr,
-				   uint16_t I2Reg,
-                   uint8_t *I2CValue,
-					int8_t I2CSize1,
-					 uint32_t I2CTimeOut);
-bool_t I2CMemRead (I2C_HandleTypeDef *hI2C,
-				   uint8_t u8I2CAddr,
-				   uint8_t u8I2CReg,
-				   uint8_t I2C_MEMADD_SIZE_8BIT,
-			       uint8_t *pu8I2CValue,
-				   uint8_t u8I2CSize,
-				   uint32_t I2CTimeOut);
+int I2CMasterMemWrite(I2C_HandleTypeDef *hI2C);
+int I2CMasterMemRead (I2C_HandleTypeDef *hI2C);
+void I2CInit(I2C_HandleTypeDef * hI2C);
+void I2CError(char *ztsModule, char *ztsFunction, char *Command, uint32_t u32ErrCode);
+
+void Delay(uint32_t uSec);
 
 #endif /* I2C_IO_H_ */

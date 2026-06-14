@@ -7,9 +7,11 @@
 #ifndef TOUCH_H_
 #define TOUCH_H_
 
+#include "I2C_IO.h"
 
+#define TOUCHSCREEN_I2C_DEVICE_ADDRESS		0x41		// 7-bit slave address
 
-void TouchProcess(void);
-void TouchInit(I2C_HandleTypeDef i2c);
-
+void TouchProcess(I2C_HandleTypeDef * I2C);
+void TouchInit(I2C_HandleTypeDef *I2C);
+void Delay(uint32_t uSec);
 #endif
